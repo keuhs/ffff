@@ -121,9 +121,30 @@ class FishingGame {
         // UI 버튼 이벤트
         document.getElementById('start-btn').addEventListener('click', () => this.startGame());
         document.getElementById('pause-btn').addEventListener('click', () => this.togglePause());
-        document.getElementById('restart-btn').addEventListener('click', () => this.restartGame());
+        document.getElementById('upgrade-btn').addEventListener('click', () => this.showUpgradeScreen());
+        document.getElementById('achievements-btn').addEventListener('click', () => this.showAchievementsScreen());
+        document.getElementById('settings-btn').addEventListener('click', () => this.showSettingsScreen());
         document.getElementById('play-again-btn').addEventListener('click', () => this.restartGame());
+        document.getElementById('view-achievements-btn').addEventListener('click', () => this.showAchievementsScreen());
         document.getElementById('back-to-menu-btn').addEventListener('click', () => this.showStartScreen());
+
+        // 업그레이드 화면 버튼들
+        document.getElementById('back-to-game-btn').addEventListener('click', () => this.showGameScreen());
+        document.getElementById('upgrade-rod-btn').addEventListener('click', () => this.upgradeEquipment('rod'));
+        document.getElementById('upgrade-bait-btn').addEventListener('click', () => this.upgradeEquipment('bait'));
+        document.getElementById('upgrade-net-btn').addEventListener('click', () => this.upgradeEquipment('net'));
+
+        // 성취도 화면 버튼
+        document.getElementById('back-from-achievements-btn').addEventListener('click', () => this.showGameScreen());
+
+        // 설정 화면 버튼들
+        document.getElementById('back-from-settings-btn').addEventListener('click', () => this.showGameScreen());
+        document.getElementById('game-time-slider').addEventListener('input', (e) => this.updateGameTime(e.target.value));
+        document.getElementById('spawn-rate').addEventListener('change', (e) => this.updateSpawnRate(e.target.value));
+        document.getElementById('bgm-toggle').addEventListener('change', (e) => this.toggleBGM(e.target.checked));
+        document.getElementById('sfx-toggle').addEventListener('change', (e) => this.toggleSFX(e.target.checked));
+        document.getElementById('particles-toggle').addEventListener('change', (e) => this.toggleParticles(e.target.checked));
+        document.getElementById('auto-reel-toggle').addEventListener('change', (e) => this.toggleAutoReel(e.target.checked));
     }
 
     // 키보드 다운 이벤트
@@ -633,10 +654,82 @@ class FishingGame {
     updateUI() {
         const scoreInfo = this.scoringSystem.getScoreInfo();
         const comboInfo = this.scoringSystem.getComboInfo();
+        const envInfo = this.environmentSystem.getEnvironmentInfo();
+        const equipmentInfo = this.equipmentSystem.getEquipmentInfo();
 
-        this.scoreElement.textContent = scoreInfo.currentScore;
-        this.timeElement.textContent = Math.ceil(this.timeRemaining);
-        this.fishCountElement.textContent = scoreInfo.stats.totalFishCaught;
+        // 게임 상태 UI 업데이트
+        if (document.getElementById('score')) {
+            document.getElementById('score').textContent = scoreInfo.currentScore;
+        }
+        if (document.getElementById('time')) {
+            document.getElementById('time').textContent = Math.ceil(this.timeRemaining);
+        }
+        if (document.getElementById('fish-count')) {
+            document.getElementById('fish-count').textContent = scoreInfo.stats.totalFishCaught;
+        }
+        if (document.getElementById('combo')) {
+            document.getElementById('combo').textContent = comboInfo.current;
+        }
+
+        // 환경 정보 UI 업데이트
+        if (document.getElementById('weather-icon')) {
+            const weatherIcons = {
+                'clear': '🌞',
+                'cloudy': '☁️',
+                'rainy': '🌧️',
+                'stormy': '⛈️',
+                'foggy': '🌫️'
+            };
+            document.getElementById('weather-icon').textContent = weatherIcons[envInfo.weather] || '🌞';
+        }
+
+        if (document.getElementById('weather-text')) {
+            const weatherTexts = {
+                'clear': '맑음',
+                'cloudy': '흐림',
+                'rainy': '비',
+                'stormy': '폭풍',
+                'foggy': '안개'
+            };
+            document.getElementById('weather-text').textContent = weatherTexts[envInfo.weather] || '맑음';
+        }
+
+        if (document.getElementById('time-icon')) {
+            const timeIcons = {
+                'dawn': '🌅',
+                'morning': '🌄',
+                'noon': '☀️',
+                'afternoon': '🌇',
+                'evening': '🌆',
+                'night': '🌙'
+            };
+            document.getElementById('time-icon').textContent = timeIcons[envInfo.timeOfDay] || '🌅';
+        }
+
+        if (document.getElementById('time-text')) {
+            const timeTexts = {
+                'dawn': '새벽',
+                'morning': '오전',
+                'noon': '정오',
+                'afternoon': '오후',
+                'evening': '저녁',
+                'night': '밤'
+            };
+            document.getElementById('time-text').textContent = timeTexts[envInfo.timeOfDay] || '오전';
+        }
+
+        // 장비 정보 UI 업데이트
+        if (document.getElementById('rod-level')) {
+            document.getElementById('rod-level').textContent = `Lv.${equipmentInfo.rod.level}`;
+        }
+
+        if (document.getElementById('bait-level')) {
+            document.getElementById('bait-level').textContent = equipmentInfo.bait.type;
+        }
+
+        if (document.getElementById('net-level')) {
+            document.getElementById('net-level').textContent = equipmentInfo.net.size;
+        }
 
         // 콤보 표시 업데이트
         this.updateComboDisplay(comboInfo);
@@ -1141,15 +1234,59 @@ class FishingGame {
     showGameOverScreen() {
         document.getElementById('start-screen').classList.add('hidden');
         document.getElementById('game-screen').classList.add('hidden');
+        document.getElementById('upgrade-screen').classList.add('hidden');
+        document.getElementById('achievements-screen').classList.add('hidden');
+        document.getElementById('settings-screen').classList.add('hidden');
         document.getElementById('gameover-screen').classList.remove('hidden');
 
         // 최종 점수 표시
         const finalScore = this.scoringSystem.calculateFinalScore();
         document.getElementById('final-score').textContent = finalScore;
-        document.getElementById('final-fish').textContent = this.fishCaught;
+        document.getElementById('final-fish-count').textContent = this.fishCaught;
+        document.getElementById('final-max-combo').textContent = this.scoringSystem.getMaxCombo();
+        document.getElementById('final-rare-fish').textContent = this.scoringSystem.getRareFishCount();
 
-        // 성취도 표시
-        this.displayAchievements();
+        // 잡은 물고기 컬렉션 표시
+        this.displayCaughtFish();
+
+        // 새로운 성취도 표시
+        this.displayNewAchievements();
+    }
+
+    showUpgradeScreen() {
+        document.getElementById('start-screen').classList.add('hidden');
+        document.getElementById('game-screen').classList.add('hidden');
+        document.getElementById('upgrade-screen').classList.remove('hidden');
+        document.getElementById('achievements-screen').classList.add('hidden');
+        document.getElementById('settings-screen').classList.add('hidden');
+        document.getElementById('gameover-screen').classList.add('hidden');
+
+        // 업그레이드 정보 업데이트
+        this.updateUpgradeUI();
+    }
+
+    showAchievementsScreen() {
+        document.getElementById('start-screen').classList.add('hidden');
+        document.getElementById('game-screen').classList.add('hidden');
+        document.getElementById('upgrade-screen').classList.add('hidden');
+        document.getElementById('achievements-screen').classList.remove('hidden');
+        document.getElementById('settings-screen').classList.add('hidden');
+        document.getElementById('gameover-screen').classList.add('hidden');
+
+        // 성취도 목록 업데이트
+        this.updateAchievementsUI();
+    }
+
+    showSettingsScreen() {
+        document.getElementById('start-screen').classList.add('hidden');
+        document.getElementById('game-screen').classList.add('hidden');
+        document.getElementById('upgrade-screen').classList.add('hidden');
+        document.getElementById('achievements-screen').classList.add('hidden');
+        document.getElementById('settings-screen').classList.remove('hidden');
+        document.getElementById('gameover-screen').classList.add('hidden');
+
+        // 설정 값들 업데이트
+        this.updateSettingsUI();
     }
 
     // 성취도 표시
@@ -1173,6 +1310,229 @@ class FishingGame {
 
             document.querySelector('.final-stats').appendChild(achievementsDiv);
         }
+    }
+
+    // UI 업데이트 메서드들
+    updateUpgradeUI() {
+        const equipment = this.equipmentSystem.getEquipmentInfo();
+
+        // 낚시대 업그레이드 정보
+        document.getElementById('rod-current-level').textContent = equipment.rod.level;
+        document.getElementById('rod-upgrade-cost').textContent = equipment.rod.upgradeCost;
+
+        // 미끼 업그레이드 정보
+        document.getElementById('bait-current-level').textContent = equipment.bait.type;
+        document.getElementById('bait-upgrade-cost').textContent = equipment.bait.upgradeCost;
+
+        // 그물 업그레이드 정보
+        document.getElementById('net-current-level').textContent = equipment.net.size;
+        document.getElementById('net-upgrade-cost').textContent = equipment.net.upgradeCost;
+
+        // 버튼 활성화/비활성화
+        this.updateUpgradeButtons();
+    }
+
+    updateUpgradeButtons() {
+        const currentScore = this.scoringSystem.getScore();
+        const equipment = this.equipmentSystem.getEquipmentInfo();
+
+        document.getElementById('upgrade-rod-btn').disabled = currentScore < equipment.rod.upgradeCost;
+        document.getElementById('upgrade-bait-btn').disabled = currentScore < equipment.bait.upgradeCost;
+        document.getElementById('upgrade-net-btn').disabled = currentScore < equipment.net.upgradeCost;
+    }
+
+    updateAchievementsUI() {
+        const achievements = this.scoringSystem.getAllAchievements();
+        const achievementsList = document.getElementById('achievements-list');
+
+        achievementsList.innerHTML = '';
+
+        achievements.forEach(achievement => {
+            const achievementElement = document.createElement('div');
+            achievementElement.className = `achievement-item ${achievement.unlocked ? 'completed' : ''}`;
+
+            achievementElement.innerHTML = `
+                <div class="achievement-icon">${achievement.icon || '🏆'}</div>
+                <h4>${achievement.name}</h4>
+                <p class="achievement-desc">${achievement.description}</p>
+                <div class="achievement-progress">${achievement.progress}/${achievement.target}</div>
+            `;
+
+            achievementsList.appendChild(achievementElement);
+        });
+    }
+
+    updateSettingsUI() {
+        document.getElementById('game-time-slider').value = this.gameTime;
+        document.getElementById('game-time-value').textContent = this.gameTime;
+
+        // 기타 설정값들 복원
+        if (localStorage.getItem('fishingGame_spawnRate')) {
+            document.getElementById('spawn-rate').value = localStorage.getItem('fishingGame_spawnRate');
+        }
+
+        if (localStorage.getItem('fishingGame_bgm')) {
+            document.getElementById('bgm-toggle').checked = localStorage.getItem('fishingGame_bgm') === 'true';
+        }
+
+        if (localStorage.getItem('fishingGame_sfx')) {
+            document.getElementById('sfx-toggle').checked = localStorage.getItem('fishingGame_sfx') === 'true';
+        }
+
+        if (localStorage.getItem('fishingGame_particles')) {
+            document.getElementById('particles-toggle').checked = localStorage.getItem('fishingGame_particles') === 'true';
+        }
+
+        if (localStorage.getItem('fishingGame_autoReel')) {
+            document.getElementById('auto-reel-toggle').checked = localStorage.getItem('fishingGame_autoReel') === 'true';
+        }
+    }
+
+    displayCaughtFish() {
+        const caughtFishDisplay = document.getElementById('caught-fish-display');
+        const caughtFish = this.scoringSystem.getCaughtFish();
+
+        caughtFishDisplay.innerHTML = '';
+
+        caughtFish.forEach(fish => {
+            const fishElement = document.createElement('div');
+            fishElement.className = `fish-item ${fish.rarity}`;
+
+            fishElement.innerHTML = `
+                <div>${fish.emoji || '🐟'}</div>
+                <div>${fish.name}</div>
+                <div>${fish.points}점</div>
+            `;
+
+            caughtFishDisplay.appendChild(fishElement);
+        });
+    }
+
+    displayNewAchievements() {
+        const newAchievements = this.scoringSystem.getNewAchievements();
+        const newAchievementsDiv = document.getElementById('new-achievements');
+        const newAchievementsList = document.getElementById('new-achievements-list');
+
+        if (newAchievements.length > 0) {
+            newAchievementsDiv.style.display = 'block';
+            newAchievementsList.innerHTML = '';
+
+            newAchievements.forEach(achievement => {
+                const achievementElement = document.createElement('div');
+                achievementElement.className = 'new-achievement-item';
+                achievementElement.innerHTML = `
+                    <span>${achievement.icon || '🏆'} ${achievement.name}</span>
+                    <span>+${achievement.reward}점</span>
+                `;
+                newAchievementsList.appendChild(achievementElement);
+            });
+        } else {
+            newAchievementsDiv.style.display = 'none';
+        }
+    }
+
+    // 장비 업그레이드 처리
+    upgradeEquipment(type) {
+        const currentScore = this.scoringSystem.getScore();
+        const equipment = this.equipmentSystem.getEquipmentInfo();
+
+        let upgradeCost = 0;
+        let success = false;
+
+        switch(type) {
+            case 'rod':
+                upgradeCost = equipment.rod.upgradeCost;
+                if (currentScore >= upgradeCost) {
+                    success = this.equipmentSystem.upgradeRod();
+                }
+                break;
+            case 'bait':
+                upgradeCost = equipment.bait.upgradeCost;
+                if (currentScore >= upgradeCost) {
+                    success = this.equipmentSystem.upgradeBait();
+                }
+                break;
+            case 'net':
+                upgradeCost = equipment.net.upgradeCost;
+                if (currentScore >= upgradeCost) {
+                    success = this.equipmentSystem.upgradeNet();
+                }
+                break;
+        }
+
+        if (success) {
+            this.scoringSystem.spendPoints(upgradeCost);
+            this.updateUpgradeUI();
+            this.showNotification(`${type} 업그레이드 완료!`);
+        } else {
+            this.showNotification('점수가 부족합니다!');
+        }
+    }
+
+    // 설정 변경 처리
+    updateGameTime(value) {
+        this.gameTime = parseInt(value);
+        document.getElementById('game-time-value').textContent = value;
+        localStorage.setItem('fishingGame_gameTime', value);
+    }
+
+    updateSpawnRate(value) {
+        this.fishSpawnRate = {
+            'low': 0.01,
+            'normal': 0.02,
+            'high': 0.03
+        }[value];
+        localStorage.setItem('fishingGame_spawnRate', value);
+    }
+
+    toggleBGM(enabled) {
+        this.bgmEnabled = enabled;
+        localStorage.setItem('fishingGame_bgm', enabled);
+        // BGM 재생/정지 로직 추가
+    }
+
+    toggleSFX(enabled) {
+        this.sfxEnabled = enabled;
+        localStorage.setItem('fishingGame_sfx', enabled);
+    }
+
+    toggleParticles(enabled) {
+        this.particlesEnabled = enabled;
+        localStorage.setItem('fishingGame_particles', enabled);
+    }
+
+    toggleAutoReel(enabled) {
+        this.autoReelEnabled = enabled;
+        localStorage.setItem('fishingGame_autoReel', enabled);
+    }
+
+    // 알림 표시
+    showNotification(message) {
+        const notification = document.getElementById('notification');
+        const notificationText = document.getElementById('notification-text');
+
+        notificationText.textContent = message;
+        notification.classList.remove('hidden');
+
+        setTimeout(() => {
+            notification.classList.add('hidden');
+        }, 3000);
+    }
+
+    // 콤보 표시
+    showComboDisplay(combo, multiplier) {
+        const comboDisplay = document.getElementById('combo-display');
+        const comboText = document.getElementById('combo-text');
+        const comboMultiplier = document.getElementById('combo-multiplier');
+
+        comboText.textContent = `${combo} 콤보!`;
+        comboMultiplier.textContent = `x${multiplier}`;
+
+        comboDisplay.classList.remove('hidden');
+
+        setTimeout(() => {
+            comboDisplay.classList.add('hidden');
+        }, 2000);
     }
 
     // 게임 정리
