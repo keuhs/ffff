@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>바다 낚시 게임</title>
+    <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+    <div class="game-container">
+        <!-- 게임 시작 화면 -->
+        <div id="start-screen" class="screen">
+            <h1>🌊 바다 낚시 게임</h1>
+            <p>배를 타고 바다로 가서 물고기를 낚아보세요!</p>
+            <button id="start-btn" class="btn">게임 시작</button>
+            <div class="instructions">
+                <h3>게임 방법:</h3>
+                <ul>
+                    <li>🖱️ 마우스 클릭으로 낚시줄을 던지세요</li>
+                    <li>🐟 물고기를 낚아서 점수를 얻으세요</li>
+                    <li>⏰ 시간이 다 되면 게임 종료!</li>
+                </ul>
+            </div>
+        </div>
+
+        <!-- 게임 화면 -->
+        <div id="game-screen" class="screen hidden">
+            <div class="game-header">
+                <div class="score">점수: <span id="score">0</span></div>
+                <div class="time">시간: <span id="time">60</span>초</div>
+                <div class="fish-count">물고기: <span id="fish-count">0</span>마리</div>
+            </div>
+
+            <canvas id="gameCanvas" width="800" height="600"></canvas>
+
+            <div class="game-controls">
+                <button id="pause-btn" class="btn">일시정지</button>
+                <button id="restart-btn" class="btn">다시시작</button>
+            </div>
+        </div>
+
+        <!-- 게임 오버 화면 -->
+        <div id="gameover-screen" class="screen hidden">
+            <h2>🎣 게임 종료!</h2>
+            <div class="final-stats">
+                <p>최종 점수: <span id="final-score">0</span></p>
+                <p>낚은 물고기: <span id="final-fish">0</span>마리</p>
+            </div>
+            <button id="play-again-btn" class="btn">다시 플레이</button>
+            <button id="back-to-menu-btn" class="btn">메인 메뉴</button>
+        </div>
+    </div>
+
+    <!-- 게임 스크립트 -->
+    <script src="js/utils.js"></script>
+    <script src="js/fish.js"></script>
+    <script src="js/hook.js"></script>
+    <script src="js/player.js"></script>
+    <script src="js/game.js"></script>
+</body>
+</html>
