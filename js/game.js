@@ -11,6 +11,11 @@ class FishingGame {
         this.gameTime = 60; // 60초 게임
         this.timeRemaining = this.gameTime;
 
+        // 새로운 시스템들
+        this.equipmentSystem = new EquipmentSystem();
+        this.scoringSystem = new ScoringSystem();
+        this.environmentSystem = new EnvironmentSystem();
+
         // 게임 객체들
         this.player = null;
         this.hook = null;
@@ -43,6 +48,10 @@ class FishingGame {
         this.timeElement = document.getElementById('time');
         this.fishCountElement = document.getElementById('fish-count');
 
+        // 낚시 관련 타이머
+        this.castStartTime = 0;
+        this.catchStartTime = 0;
+
         // 게임 초기화
         this.init();
     }
@@ -61,8 +70,36 @@ class FishingGame {
         // 이벤트 리스너 설정
         this.setupEventListeners();
 
+        // 시스템 이벤트 리스너 설정
+        this.setupSystemEventListeners();
+
         // 게임 시작
         this.showStartScreen();
+    }
+
+    // 시스템 이벤트 리스너 설정
+    setupSystemEventListeners() {
+        // 점수 시스템 이벤트
+        this.scoringSystem.addEventListener('combo_increased', (data) => {
+            this.createComboEffect(data.combo);
+        });
+
+        this.scoringSystem.addEventListener('special_combo', (data) => {
+            this.createSpecialComboEffect(data.combo, data.multiplier);
+        });
+
+        this.scoringSystem.addEventListener('achievement_unlocked', (data) => {
+            this.createAchievementEffect(data);
+        });
+
+        // 환경 시스템 이벤트
+        this.environmentSystem.addEventListener('weather_changed', (data) => {
+            this.createWeatherChangeEffect(data.weather);
+        });
+
+        this.environmentSystem.addEventListener('special_event_started', (data) => {
+            this.createSpecialEventEffect(data);
+        });
     }
 
     // 이벤트 리스너 설정
@@ -179,10 +216,12 @@ class FishingGame {
         if (this.hook.isCastingInProgress()) {
             // 낚시줄 감기기
             this.hook.startReeling();
+            this.catchStartTime = Date.now();
         } else if (!this.hook.isReelingInProgress()) {
             // 낚시줄 캐스팅
             if (this.player.castLine(this.input.mouseX, this.input.mouseY)) {
                 this.hook.startCast(this.input.mouseX, this.input.mouseY);
+                this.castStartTime = Date.now();
             }
         }
     }
@@ -193,6 +232,10 @@ class FishingGame {
         this.score = 0;
         this.fishCaught = 0;
         this.timeRemaining = this.gameTime;
+
+        // 시스템 리셋
+        this.scoringSystem.resetScore();
+        this.environmentSystem.reset();
 
         // 게임 객체 초기화
         this.player = new Player(this.canvas.width, this.canvas.height);
@@ -259,6 +302,10 @@ class FishingGame {
         // 게임 시간 업데이트
         this.updateGameTime(deltaTime);
 
+        // 시스템 업데이트
+        this.environmentSystem.update(deltaTime);
+        this.scoringSystem.updateCombo(deltaTime);
+
         // 게임 객체 업데이트
         this.updateGameObjects(deltaTime);
 
@@ -314,7 +361,9 @@ class FishingGame {
         this.fishSpawnTimer += deltaTime;
 
         if (this.fishSpawnTimer > 1000 && this.fishes.length < this.maxFishes) {
-            if (Math.random() < this.fishSpawnRate) {
+            const spawnRate = this.fishSpawnRate * this.environmentSystem.getFishSpawnModifier();
+
+            if (Math.random() < spawnRate) {
                 this.spawnFish();
                 this.fishSpawnTimer = 0;
             }
@@ -335,6 +384,20 @@ class FishingGame {
         }
 
         const fish = new Fish(x, y, this.canvas.width, this.canvas.height);
+
+        // 환경에 따른 물고기 등급 조정
+        const rarityModifier = this.environmentSystem.getRarityModifier();
+        if (rarityModifier > 1.0 && Math.random() < 0.3) {
+            // 더 높은 등급의 물고기 출현 확률 증가
+            if (Math.random() < 0.1) {
+                fish.rarity = 'legendary';
+            } else if (Math.random() < 0.2) {
+                fish.rarity = 'epic';
+            } else if (Math.random() < 0.3) {
+                fish.rarity = 'rare';
+            }
+        }
+
         this.fishes.push(fish);
     }
 
@@ -355,7 +418,27 @@ class FishingGame {
         // 낚시줄 감기기 완료 시 물고기 처리
         if (this.hook.hookedFish && !this.hook.isReelingInProgress()) {
             const fish = this.hook.hookedFish;
-            this.score += fish.points;
+
+            // 점수 계산
+            const catchTime = Date.now() - this.catchStartTime;
+            const catchDistance = Utils.distance(
+                this.player.hookStartX,
+                this.player.hookStartY,
+                fish.x,
+                fish.y
+            );
+
+            const environmentInfo = this.environmentSystem.getEnvironmentInfo();
+            const scoreResult = this.scoringSystem.calculateCatchScore(
+                fish,
+                catchTime,
+                catchDistance,
+                environmentInfo.weather,
+                environmentInfo.timeOfDay
+            );
+
+            // 점수 업데이트
+            this.score = this.scoringSystem.score;
             this.fishCaught++;
 
             // 물고기 제거
@@ -363,10 +446,10 @@ class FishingGame {
             this.hook.hookedFish = null;
 
             // 경험치 획득
-            this.player.gainExperience(fish.points);
+            this.player.gainExperience(scoreResult.finalScore);
 
             // 점수 효과
-            this.createScoreEffect(fish.x, fish.y, fish.points);
+            this.createScoreEffect(fish.x, fish.y, scoreResult);
         }
     }
 
@@ -378,7 +461,7 @@ class FishingGame {
     }
 
     // 점수 효과 생성
-    createScoreEffect(x, y, points) {
+    createScoreEffect(x, y, scoreResult) {
         this.particles.push({
             x: x,
             y: y,
@@ -389,16 +472,215 @@ class FishingGame {
             color: '#FFD700',
             size: 20,
             type: 'score',
-            text: `+${points}`,
-            fontSize: 16
+            text: `+${scoreResult.finalScore}`,
+            fontSize: 16,
+            bonuses: scoreResult.bonuses
         });
+    }
+
+    // 콤보 효과 생성
+    createComboEffect(combo) {
+        const centerX = this.canvas.width / 2;
+        const centerY = this.canvas.height / 2;
+
+        this.particles.push({
+            x: centerX,
+            y: centerY,
+            vx: 0,
+            vy: 0,
+            life: 3.0,
+            decay: 0.01,
+            color: '#FF6B6B',
+            size: 30,
+            type: 'combo',
+            text: `${combo}콤보!`,
+            fontSize: 24
+        });
+    }
+
+    // 특별 콤보 효과 생성
+    createSpecialComboEffect(combo, multiplier) {
+        const centerX = this.canvas.width / 2;
+        const centerY = this.canvas.height / 2;
+
+        // 여러 개의 파티클로 특별한 효과
+        for (let i = 0; i < 8; i++) {
+            const angle = (Math.PI * 2 * i) / 8;
+            const distance = 50;
+            const x = centerX + Math.cos(angle) * distance;
+            const y = centerY + Math.sin(angle) * distance;
+
+            this.particles.push({
+                x: x,
+                y: y,
+                vx: Math.cos(angle) * 2,
+                vy: Math.sin(angle) * 2,
+                life: 2.0,
+                decay: 0.02,
+                color: '#FFD700',
+                size: 15,
+                type: 'special_combo',
+                text: `${combo}콤보! x${multiplier}`,
+                fontSize: 18
+            });
+        }
+    }
+
+    // 성취도 효과 생성
+    createAchievementEffect(achievement) {
+        const centerX = this.canvas.width / 2;
+        const centerY = this.canvas.height / 2;
+
+        this.particles.push({
+            x: centerX,
+            y: centerY,
+            vx: 0,
+            vy: 0,
+            life: 4.0,
+            decay: 0.01,
+            color: '#FFD700',
+            size: 40,
+            type: 'achievement',
+            text: `🏆 ${achievement.name}`,
+            fontSize: 20,
+            description: achievement.description
+        });
+    }
+
+    // 날씨 변화 효과 생성
+    createWeatherChangeEffect(weather) {
+        const centerX = this.canvas.width / 2;
+        const centerY = 100;
+
+        const weatherTexts = {
+            'clear': '☀️ 맑음',
+            'cloudy': '☁️ 흐림',
+            'rain': '🌧️ 비',
+            'storm': '⛈️ 폭풍'
+        };
+
+        this.particles.push({
+            x: centerX,
+            y: centerY,
+            vx: 0,
+            vy: 0,
+            life: 3.0,
+            decay: 0.01,
+            color: '#87CEEB',
+            size: 25,
+            type: 'weather',
+            text: weatherTexts[weather],
+            fontSize: 18
+        });
+    }
+
+    // 특별 이벤트 효과 생성
+    createSpecialEventEffect(event) {
+        const centerX = this.canvas.width / 2;
+        const centerY = 150;
+
+        this.particles.push({
+            x: centerX,
+            y: centerY,
+            vx: 0,
+            vy: 0,
+            life: 5.0,
+            decay: 0.01,
+            color: '#FFD700',
+            size: 35,
+            type: 'special_event',
+            text: `✨ ${event.name}`,
+            fontSize: 20,
+            description: event.description
+        });
+    }
+
+    // 전기 파티클 생성
+    createElectricParticle(x, y) {
+        for (let i = 0; i < 5; i++) {
+            this.particles.push({
+                x: x + Utils.random(-10, 10),
+                y: y + Utils.random(-10, 10),
+                vx: Utils.random(-3, 3),
+                vy: Utils.random(-3, 3),
+                life: 1.0,
+                decay: 0.05,
+                color: '#00FFFF',
+                size: Utils.random(3, 6),
+                type: 'electric'
+            });
+        }
+    }
+
+    // 독성 파티클 생성
+    createPoisonParticle(x, y) {
+        for (let i = 0; i < 3; i++) {
+            this.particles.push({
+                x: x + Utils.random(-5, 5),
+                y: y + Utils.random(-5, 5),
+                vx: Utils.random(-1, 1),
+                vy: Utils.random(-1, 1),
+                life: 2.0,
+                decay: 0.03,
+                color: '#00FF00',
+                size: Utils.random(4, 8),
+                type: 'poison'
+            });
+        }
     }
 
     // UI 업데이트
     updateUI() {
-        this.scoreElement.textContent = this.score;
+        const scoreInfo = this.scoringSystem.getScoreInfo();
+        const comboInfo = this.scoringSystem.getComboInfo();
+
+        this.scoreElement.textContent = scoreInfo.currentScore;
         this.timeElement.textContent = Math.ceil(this.timeRemaining);
-        this.fishCountElement.textContent = this.fishCaught;
+        this.fishCountElement.textContent = scoreInfo.stats.totalFishCaught;
+
+        // 콤보 표시 업데이트
+        this.updateComboDisplay(comboInfo);
+    }
+
+    // 콤보 표시 업데이트
+    updateComboDisplay(comboInfo) {
+        // 기존 콤보 표시 제거
+        const existingCombo = document.getElementById('combo-display');
+        if (existingCombo) {
+            existingCombo.remove();
+        }
+
+        // 콤보가 있을 때만 표시
+        if (comboInfo.current > 0) {
+            const comboDisplay = document.createElement('div');
+            comboDisplay.id = 'combo-display';
+            comboDisplay.style.cssText = `
+                position: absolute;
+                top: 100px;
+                right: 20px;
+                background: rgba(255, 107, 107, 0.9);
+                color: white;
+                padding: 10px 15px;
+                border-radius: 20px;
+                font-size: 18px;
+                font-weight: bold;
+                z-index: 1000;
+                animation: comboPulse 0.5s ease-in-out;
+            `;
+            comboDisplay.innerHTML = `
+                ${comboInfo.current}콤보!<br>
+                <small>x${comboInfo.multiplier.toFixed(1)}</small>
+            `;
+
+            document.body.appendChild(comboDisplay);
+
+            // 3초 후 자동 제거
+            setTimeout(() => {
+                if (comboDisplay.parentNode) {
+                    comboDisplay.remove();
+                }
+            }, 3000);
+        }
     }
 
     // 게임 상태 확인
@@ -413,6 +695,11 @@ class FishingGame {
     endGame() {
         this.gameState = 'gameover';
         this.stopGameLoop();
+
+        // 최종 점수 계산
+        const finalScore = this.scoringSystem.calculateFinalScore();
+        this.score = finalScore;
+
         this.showGameOverScreen();
     }
 
@@ -429,14 +716,39 @@ class FishingGame {
 
         // UI 그리기
         this.drawGameUI();
+
+        // 환경 효과 그리기
+        this.drawEnvironmentEffects();
     }
 
     // 배경 그리기
     drawBackground() {
-        // 하늘 그라데이션
+        const envInfo = this.environmentSystem.getRenderInfo();
+
+        // 시간대별 하늘 색상
+        let skyColor1, skyColor2;
+        switch(envInfo.timeOfDay) {
+            case 'morning':
+                skyColor1 = '#FFB347';
+                skyColor2 = '#87CEEB';
+                break;
+            case 'noon':
+                skyColor1 = '#87CEEB';
+                skyColor2 = '#4682B4';
+                break;
+            case 'evening':
+                skyColor1 = '#FF6B6B';
+                skyColor2 = '#FFB347';
+                break;
+            case 'night':
+                skyColor1 = '#1E3A8A';
+                skyColor2 = '#000033';
+                break;
+        }
+
         const skyGradient = this.ctx.createLinearGradient(0, 0, 0, this.canvas.height);
-        skyGradient.addColorStop(0, '#87CEEB');
-        skyGradient.addColorStop(1, '#4682B4');
+        skyGradient.addColorStop(0, skyColor1);
+        skyGradient.addColorStop(1, skyColor2);
 
         this.ctx.fillStyle = skyGradient;
         this.ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
@@ -448,7 +760,10 @@ class FishingGame {
         this.drawOcean();
 
         // 파도 효과
-        this.drawWaves();
+        this.drawWaves(envInfo.waveIntensity);
+
+        // 날씨 효과
+        this.drawWeatherEffects(envInfo.weather);
     }
 
     // 구름 그리기
@@ -483,7 +798,7 @@ class FishingGame {
     }
 
     // 파도 효과 그리기
-    drawWaves() {
+    drawWaves(intensity) {
         this.ctx.strokeStyle = 'rgba(255, 255, 255, 0.3)';
         this.ctx.lineWidth = 2;
 
@@ -495,12 +810,75 @@ class FishingGame {
 
             for (let x = 0; x < this.canvas.width; x += 10) {
                 const y = this.canvas.height - 150 + i * 20 +
-                         Math.sin(x * 0.02 + time * (1 + i * 0.5)) * 10;
+                         Math.sin(x * 0.02 + time * (1 + i * 0.5)) * 10 * intensity;
                 this.ctx.lineTo(x, y);
             }
 
             this.ctx.stroke();
         }
+    }
+
+    // 날씨 효과 그리기
+    drawWeatherEffects(weather) {
+        switch(weather) {
+            case 'rain':
+                this.drawRain();
+                break;
+            case 'storm':
+                this.drawStorm();
+                break;
+            case 'cloudy':
+                this.drawCloudy();
+                break;
+        }
+    }
+
+    // 비 효과 그리기
+    drawRain() {
+        this.ctx.strokeStyle = 'rgba(135, 206, 235, 0.6)';
+        this.ctx.lineWidth = 1;
+
+        const time = Date.now() * 0.001;
+
+        for (let i = 0; i < 50; i++) {
+            const x = (i * 20) % this.canvas.width;
+            const y = (i * 15 + time * 100) % this.canvas.height;
+
+            this.ctx.beginPath();
+            this.ctx.moveTo(x, y);
+            this.ctx.lineTo(x + 2, y + 10);
+            this.ctx.stroke();
+        }
+    }
+
+    // 폭풍 효과 그리기
+    drawStorm() {
+        // 번개 효과
+        if (Math.random() < 0.01) {
+            this.ctx.strokeStyle = 'rgba(255, 255, 255, 0.8)';
+            this.ctx.lineWidth = 3;
+
+            const startX = Utils.random(0, this.canvas.width);
+            const startY = 0;
+            const endX = Utils.random(0, this.canvas.width);
+            const endY = this.canvas.height;
+
+            this.ctx.beginPath();
+            this.ctx.moveTo(startX, startY);
+            this.ctx.lineTo(endX, endY);
+            this.ctx.stroke();
+        }
+
+        // 강한 비
+        this.drawRain();
+    }
+
+    // 흐림 효과 그리기
+    drawCloudy() {
+        // 추가 구름
+        this.ctx.fillStyle = 'rgba(200, 200, 200, 0.6)';
+        this.drawCloud(200, 60, 100);
+        this.drawCloud(500, 90, 120);
     }
 
     // 게임 객체들 그리기
@@ -516,12 +894,40 @@ class FishingGame {
 
         // 파티클 효과 그리기
         this.particles.forEach(particle => {
-            if (particle.type === 'score') {
-                this.drawScoreParticle(particle);
-            } else {
-                Utils.drawParticle(this.ctx, particle);
-            }
+            this.drawParticle(particle);
         });
+    }
+
+    // 파티클 그리기
+    drawParticle(particle) {
+        switch(particle.type) {
+            case 'score':
+                this.drawScoreParticle(particle);
+                break;
+            case 'combo':
+                this.drawComboParticle(particle);
+                break;
+            case 'special_combo':
+                this.drawSpecialComboParticle(particle);
+                break;
+            case 'achievement':
+                this.drawAchievementParticle(particle);
+                break;
+            case 'weather':
+                this.drawWeatherParticle(particle);
+                break;
+            case 'special_event':
+                this.drawSpecialEventParticle(particle);
+                break;
+            case 'electric':
+                this.drawElectricParticle(particle);
+                break;
+            case 'poison':
+                this.drawPoisonParticle(particle);
+                break;
+            default:
+                Utils.drawParticle(this.ctx, particle);
+        }
     }
 
     // 점수 파티클 그리기
@@ -532,6 +938,131 @@ class FishingGame {
         this.ctx.font = `${particle.fontSize}px Arial`;
         this.ctx.textAlign = 'center';
         this.ctx.fillText(particle.text, particle.x, particle.y);
+
+        // 보너스 정보 표시
+        if (particle.bonuses && particle.bonuses.length > 0) {
+            this.ctx.font = '12px Arial';
+            particle.bonuses.forEach((bonus, index) => {
+                this.ctx.fillText(bonus, particle.x, particle.y + 20 + index * 15);
+            });
+        }
+
+        this.ctx.restore();
+    }
+
+    // 콤보 파티클 그리기
+    drawComboParticle(particle) {
+        this.ctx.save();
+        this.ctx.globalAlpha = particle.life;
+        this.ctx.fillStyle = particle.color;
+        this.ctx.font = `${particle.fontSize}px Arial`;
+        this.ctx.textAlign = 'center';
+        this.ctx.fillText(particle.text, particle.x, particle.y);
+        this.ctx.restore();
+    }
+
+    // 특별 콤보 파티클 그리기
+    drawSpecialComboParticle(particle) {
+        this.ctx.save();
+        this.ctx.globalAlpha = particle.life;
+        this.ctx.fillStyle = particle.color;
+        this.ctx.font = `${particle.fontSize}px Arial`;
+        this.ctx.textAlign = 'center';
+        this.ctx.fillText(particle.text, particle.x, particle.y);
+        this.ctx.restore();
+    }
+
+    // 성취도 파티클 그리기
+    drawAchievementParticle(particle) {
+        this.ctx.save();
+        this.ctx.globalAlpha = particle.life;
+        this.ctx.fillStyle = particle.color;
+        this.ctx.font = `${particle.fontSize}px Arial`;
+        this.ctx.textAlign = 'center';
+        this.ctx.fillText(particle.text, particle.x, particle.y);
+
+        // 설명 표시
+        if (particle.description) {
+            this.ctx.font = '14px Arial';
+            this.ctx.fillText(particle.description, particle.x, particle.y + 25);
+        }
+
+        this.ctx.restore();
+    }
+
+    // 날씨 파티클 그리기
+    drawWeatherParticle(particle) {
+        this.ctx.save();
+        this.ctx.globalAlpha = particle.life;
+        this.ctx.fillStyle = particle.color;
+        this.ctx.font = `${particle.fontSize}px Arial`;
+        this.ctx.textAlign = 'center';
+        this.ctx.fillText(particle.text, particle.x, particle.y);
+        this.ctx.restore();
+    }
+
+    // 특별 이벤트 파티클 그리기
+    drawSpecialEventParticle(particle) {
+        this.ctx.save();
+        this.ctx.globalAlpha = particle.life;
+        this.ctx.fillStyle = particle.color;
+        this.ctx.font = `${particle.fontSize}px Arial`;
+        this.ctx.textAlign = 'center';
+        this.ctx.fillText(particle.text, particle.x, particle.y);
+
+        // 설명 표시
+        if (particle.description) {
+            this.ctx.font = '14px Arial';
+            this.ctx.fillText(particle.description, particle.x, particle.y + 25);
+        }
+
+        this.ctx.restore();
+    }
+
+    // 전기 파티클 그리기
+    drawElectricParticle(particle) {
+        this.ctx.save();
+        this.ctx.globalAlpha = particle.life;
+        this.ctx.fillStyle = particle.color;
+        this.ctx.beginPath();
+        this.ctx.arc(particle.x, particle.y, particle.size, 0, Math.PI * 2);
+        this.ctx.fill();
+        this.ctx.restore();
+    }
+
+    // 독성 파티클 그리기
+    drawPoisonParticle(particle) {
+        this.ctx.save();
+        this.ctx.globalAlpha = particle.life;
+        this.ctx.fillStyle = particle.color;
+        this.ctx.beginPath();
+        this.ctx.arc(particle.x, particle.y, particle.size, 0, Math.PI * 2);
+        this.ctx.fill();
+        this.ctx.restore();
+    }
+
+    // 환경 효과 그리기
+    drawEnvironmentEffects() {
+        const envInfo = this.environmentSystem.getEnvironmentInfo();
+
+        // 특별 이벤트 표시
+        envInfo.specialEvents.forEach(event => {
+            this.drawSpecialEventIndicator(event);
+        });
+    }
+
+    // 특별 이벤트 표시기 그리기
+    drawSpecialEventIndicator(event) {
+        const centerX = this.canvas.width / 2;
+        const centerY = 50;
+
+        this.ctx.save();
+        this.ctx.globalAlpha = 0.8;
+        this.ctx.fillStyle = '#FFD700';
+        this.ctx.font = '16px Arial';
+        this.ctx.textAlign = 'center';
+        this.ctx.fillText(`✨ ${event.name}`, centerX, centerY);
+        this.ctx.fillText(event.description, centerX, centerY + 20);
         this.ctx.restore();
     }
 
@@ -552,6 +1083,45 @@ class FishingGame {
             this.ctx.textAlign = 'center';
             this.ctx.fillText('스페이스바를 눌러 낚시줄을 감으세요!', this.canvas.width / 2, 50);
         }
+
+        // 환경 정보 표시
+        this.drawEnvironmentInfo();
+    }
+
+    // 환경 정보 표시
+    drawEnvironmentInfo() {
+        const envInfo = this.environmentSystem.getEnvironmentInfo();
+        const timeTexts = {
+            'morning': '🌅 아침',
+            'noon': '☀️ 정오',
+            'evening': '🌆 저녁',
+            'night': '🌙 밤'
+        };
+
+        const weatherTexts = {
+            'clear': '☀️ 맑음',
+            'cloudy': '☁️ 흐림',
+            'rain': '🌧️ 비',
+            'storm': '⛈️ 폭풍'
+        };
+
+        const seasonTexts = {
+            'spring': '🌸 봄',
+            'summer': '☀️ 여름',
+            'autumn': '🍂 가을',
+            'winter': '❄️ 겨울'
+        };
+
+        this.ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
+        this.ctx.font = '14px Arial';
+        this.ctx.textAlign = 'left';
+
+        let y = 120;
+        this.ctx.fillText(`${timeTexts[envInfo.timeOfDay]}`, 20, y);
+        y += 20;
+        this.ctx.fillText(`${weatherTexts[envInfo.weather]}`, 20, y);
+        y += 20;
+        this.ctx.fillText(`${seasonTexts[envInfo.season]} ${envInfo.seasonDay}일`, 20, y);
     }
 
     // 화면 전환 함수들
@@ -574,8 +1144,35 @@ class FishingGame {
         document.getElementById('gameover-screen').classList.remove('hidden');
 
         // 최종 점수 표시
-        document.getElementById('final-score').textContent = this.score;
+        const finalScore = this.scoringSystem.calculateFinalScore();
+        document.getElementById('final-score').textContent = finalScore;
         document.getElementById('final-fish').textContent = this.fishCaught;
+
+        // 성취도 표시
+        this.displayAchievements();
+    }
+
+    // 성취도 표시
+    displayAchievements() {
+        const scoreInfo = this.scoringSystem.getScoreInfo();
+        const unlockedAchievements = Object.values(scoreInfo.achievements).filter(a => a.unlocked);
+
+        if (unlockedAchievements.length > 0) {
+            const achievementsDiv = document.createElement('div');
+            achievementsDiv.className = 'achievements';
+            achievementsDiv.innerHTML = '<h3>🏆 달성한 성취도</h3>';
+
+            unlockedAchievements.forEach(achievement => {
+                achievementsDiv.innerHTML += `
+                    <div class="achievement">
+                        <span class="achievement-name">${achievement.name}</span>
+                        <span class="achievement-reward">+${achievement.reward}점</span>
+                    </div>
+                `;
+            });
+
+            document.querySelector('.final-stats').appendChild(achievementsDiv);
+        }
     }
 
     // 게임 정리

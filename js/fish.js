@@ -13,6 +13,13 @@ class Fish {
         this.color = Utils.getFishColor();
         this.type = Utils.randomInt(0, 3); // 물고기 종류
 
+        // 새로운 등급 시스템
+        this.rarity = this.generateRarity();
+        this.name = this.generateName();
+        this.basePoints = Math.floor(this.size / 5) + 1;
+        this.points = this.calculatePoints();
+        this.specialAbility = this.generateSpecialAbility();
+
         // 움직임 관련
         this.targetX = x;
         this.targetY = y;
@@ -28,9 +35,78 @@ class Fish {
         this.isHooked = false;
         this.hookPull = 0;
         this.escapeTimer = 0;
+        this.escapeChance = this.calculateEscapeChance();
 
-        // 점수 (크기에 따라)
-        this.points = Math.floor(this.size / 5) + 1;
+        // 특수 상태
+        this.isRare = this.rarity === 'rare' || this.rarity === 'epic' || this.rarity === 'legendary';
+        this.glowEffect = this.isRare;
+        this.glowIntensity = 0;
+    }
+
+    // 물고기 등급 생성
+    generateRarity() {
+        const rand = Math.random();
+        if (rand < 0.6) return 'common';      // 60% - 일반
+        if (rand < 0.85) return 'uncommon';   // 25% - 희귀
+        if (rand < 0.95) return 'rare';       // 10% - 레어
+        if (rand < 0.99) return 'epic';       // 4% - 에픽
+        return 'legendary';                    // 1% - 전설
+    }
+
+    // 물고기 이름 생성
+    generateName() {
+        const fishNames = {
+            common: ['고등어', '청어', '꽁치', '정어리', '전갱이'],
+            uncommon: ['도미', '우럭', '농어', '돔', '볼락'],
+            rare: ['참치', '삼치', '갈치', '황새치', '문어'],
+            epic: ['상어', '가오리', '복어', '돌고래', '고래'],
+            legendary: ['바다의 왕', '깊은 바다의 수호자', '고대의 물고기', '신비한 바다 생물', '전설의 물고기']
+        };
+
+        const names = fishNames[this.rarity];
+        return names[Utils.randomInt(0, names.length - 1)];
+    }
+
+    // 점수 계산
+    calculatePoints() {
+        const rarityMultiplier = {
+            common: 1,
+            uncommon: 2,
+            rare: 5,
+            epic: 10,
+            legendary: 25
+        };
+
+        return this.basePoints * rarityMultiplier[this.rarity];
+    }
+
+    // 특수 능력 생성
+    generateSpecialAbility() {
+        if (this.rarity === 'common') return null;
+
+        const abilities = {
+            uncommon: ['빠른 움직임', '강한 저항', '미끄러운 몸'],
+            rare: ['전기 방전', '독성 분비', '투명화'],
+            epic: ['시간 조작', '공간 이동', '환경 변화'],
+            legendary: ['바다 지배', '생명 창조', '운명 조작']
+        };
+
+        const abilityList = abilities[this.rarity];
+        return abilityList[Utils.randomInt(0, abilityList.length - 1)];
+    }
+
+    // 탈출 확률 계산
+    calculateEscapeChance() {
+        const baseChance = 0.01;
+        const rarityModifier = {
+            common: 1.0,
+            uncommon: 0.8,
+            rare: 0.6,
+            epic: 0.4,
+            legendary: 0.2
+        };
+
+        return baseChance * rarityModifier[this.rarity];
     }
 
     // 물고기 업데이트
@@ -45,6 +121,64 @@ class Fish {
         this.animationTimer += deltaTime;
         this.tailAngle = Math.sin(this.animationTimer * 0.01) * 0.3;
         this.bodyWobble = Math.sin(this.animationTimer * 0.008) * 0.1;
+
+        // 특수 효과 업데이트
+        if (this.glowEffect) {
+            this.glowIntensity = Math.sin(this.animationTimer * 0.005) * 0.5 + 0.5;
+        }
+
+        // 특수 능력 적용
+        this.applySpecialAbility(deltaTime);
+    }
+
+    // 특수 능력 적용
+    applySpecialAbility(deltaTime) {
+        if (!this.specialAbility) return;
+
+        switch(this.specialAbility) {
+            case '빠른 움직임':
+                this.speed = this.speed * 1.5;
+                break;
+            case '강한 저항':
+                this.escapeChance *= 0.5;
+                break;
+            case '전기 방전':
+                if (this.isHooked && Math.random() < 0.01) {
+                    this.electricShock();
+                }
+                break;
+            case '독성 분비':
+                if (this.isHooked && Math.random() < 0.005) {
+                    this.poisonEffect();
+                }
+                break;
+        }
+    }
+
+    // 전기 방전 효과
+    electricShock() {
+        // 주변에 전기 효과 생성
+        for (let i = 0; i < 8; i++) {
+            const angle = (Math.PI * 2 * i) / 8;
+            const distance = 30;
+            const x = this.x + Math.cos(angle) * distance;
+            const y = this.y + Math.sin(angle) * distance;
+
+            // 전기 파티클 생성 (게임 메인에서 처리)
+            if (window.game && window.game.createElectricParticle) {
+                window.game.createElectricParticle(x, y);
+            }
+        }
+    }
+
+    // 독성 효과
+    poisonEffect() {
+        // 독성 파티클 생성
+        for (let i = 0; i < 5; i++) {
+            if (window.game && window.game.createPoisonParticle) {
+                window.game.createPoisonParticle(this.x, this.y);
+            }
+        }
     }
 
     // 자유롭게 수영하는 상태
@@ -100,7 +234,7 @@ class Fish {
         // 탈출 시도
         this.escapeTimer += deltaTime;
         if (this.escapeTimer > 2000) { // 2초 후 탈출 시도
-            if (Math.random() < 0.01) { // 1% 확률로 탈출
+            if (Math.random() < this.escapeChance) { // 등급별 탈출 확률
                 this.escape();
             }
         }
@@ -166,6 +300,11 @@ class Fish {
         ctx.translate(this.x, this.y);
         ctx.rotate(this.direction + this.bodyWobble);
 
+        // 특수 효과 그리기
+        if (this.glowEffect) {
+            this.drawGlowEffect(ctx);
+        }
+
         // 물고기 몸체
         this.drawBody(ctx);
 
@@ -183,7 +322,60 @@ class Fish {
             this.drawHookIndicator(ctx);
         }
 
+        // 등급 표시
+        this.drawRarityIndicator(ctx);
+
         ctx.restore();
+    }
+
+    // 빛나는 효과 그리기
+    drawGlowEffect(ctx) {
+        const glowRadius = this.size * 2;
+        const gradient = ctx.createRadialGradient(0, 0, 0, 0, 0, glowRadius);
+
+        switch(this.rarity) {
+            case 'rare':
+                gradient.addColorStop(0, `rgba(0, 255, 255, ${this.glowIntensity * 0.3})`);
+                gradient.addColorStop(1, 'rgba(0, 255, 255, 0)');
+                break;
+            case 'epic':
+                gradient.addColorStop(0, `rgba(255, 0, 255, ${this.glowIntensity * 0.4})`);
+                gradient.addColorStop(1, 'rgba(255, 0, 255, 0)');
+                break;
+            case 'legendary':
+                gradient.addColorStop(0, `rgba(255, 215, 0, ${this.glowIntensity * 0.5})`);
+                gradient.addColorStop(1, 'rgba(255, 215, 0, 0)');
+                break;
+        }
+
+        ctx.fillStyle = gradient;
+        ctx.beginPath();
+        ctx.arc(0, 0, glowRadius, 0, Math.PI * 2);
+        ctx.fill();
+    }
+
+    // 등급 표시기 그리기
+    drawRarityIndicator(ctx) {
+        const rarityColors = {
+            common: '#FFFFFF',
+            uncommon: '#00FF00',
+            rare: '#00FFFF',
+            epic: '#FF00FF',
+            legendary: '#FFD700'
+        };
+
+        const raritySymbols = {
+            common: '●',
+            uncommon: '◆',
+            rare: '★',
+            epic: '✦',
+            legendary: '✧'
+        };
+
+        ctx.fillStyle = rarityColors[this.rarity];
+        ctx.font = '16px Arial';
+        ctx.textAlign = 'center';
+        ctx.fillText(raritySymbols[this.rarity], 0, -this.size - 10);
     }
 
     // 물고기 몸체 그리기
@@ -316,6 +508,17 @@ class Fish {
     // 화면 밖으로 나갔는지 확인
     isOffScreen() {
         return Utils.isOffScreen(this.x, this.y, this.size * 2, this.size * 2, this.canvasWidth, this.canvasHeight);
+    }
+
+    // 물고기 정보 가져오기
+    getInfo() {
+        return {
+            name: this.name,
+            rarity: this.rarity,
+            points: this.points,
+            specialAbility: this.specialAbility,
+            size: this.size
+        };
     }
 }
 
